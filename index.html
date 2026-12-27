@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#180709"><title>Peakstride · Audio analysis · Bloodstride Labs</title>
+<meta name="description" content="Build waveform previews without losing the peaks between samples."><base href="./">
+<link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./lab.css">
+<script defer src="./github-stars.js"></script><script defer src="./volume.js"></script>
+<script type="module" src="./demo.mjs"></script>
+<link rel="stylesheet" href="./family.css"><script defer src="./family.js"></script>
+</head><body class="library">
+<div class="family" role="navigation" aria-label="Bloodstride projects">
+<a href="https://bloodstride-labs.vercel.app/"><svg aria-hidden="true" viewBox="0 0 20 26"><path fill="#ff4d37" d="M10 0C8 6 1 11 1 17a9 9 0 0018 0C19 11 12 6 10 0Z"/><path fill="#8a0c1c" d="M10 9v15c9-2 8-8 0-15Z"/></svg>Bloodstride Labs</a>
+<a href="https://bloodstride-labs.vercel.app/#measurements">Compare</a><a href="https://bloodstride-labs.vercel.app/contribute">Contribute</a>
+<select aria-label="Switch project"><option value="https://bloodstride-labs.vercel.app/#projects">All projects</option><option value="https://maskstride.vercel.app/" >Maskstride</option><option value="https://framegate.vercel.app/" >Framegate</option><option value="https://windowjoin.vercel.app/" >Windowjoin</option><option value="https://pulse-asgi.vercel.app/" >Pulse ASGI</option><option value="https://bloodstride-labs.vercel.app/runmask" >Runmask</option><option value="https://bloodstride-labs.vercel.app/peakstride" selected>Peakstride</option><option value="https://bloodstride-labs.vercel.app/bloodframe" >Bloodframe</option></select></div>
+<header><a href="#demo">Live demo</a><a href="#benchmarks">Benchmarks</a><a href="#install">Setup</a><a class="github-star" data-star-repo="Bloodstride-Labs/peakstride" href="https://github.com/Bloodstride-Labs/peakstride" aria-label="Star peakstride on GitHub" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 18l-6.2 3.1L7 14.2 2 9.3l6.9-1Z"/></svg>Star<small class="star-extra">on GitHub</small><span class="star-count" hidden></span></a></header>
+<main><div class="hero3"><div><div class="eyeline">Audio analysis</div>
+<h1>Peakstride</h1><p>Build waveform previews without losing the peaks between samples.</p>
+<a class="primary" href="#demo">Try the demo ↓</a><a href="https://github.com/Bloodstride-Labs/peakstride#readme">Read the API ↗</a></div>
+<figure><canvas id="volume" data-model="peakstride" width="720" height="640" role="img" aria-label="Over-ear monitoring headphones"></canvas><button id="rotate" type="button">Pause rotation</button></figure></div>
+<div class="features"><article><span class="eyeline">01</span><h3>Summarize</h3><p>Capture minima, maxima and energy for each PCM16 channel.</p></article><article><span class="eyeline">02</span><h3>Zoom</h3><p>Merge existing windows to change resolution without rereading samples.</p></article><article><span class="eyeline">03</span><h3>Measure</h3><p>Use exact sample counts to weight short final windows correctly.</p></article></div>
+<h2 id="demo">Live demo</h2>
+<p>See how much detail survives a wider window. Blood summarizes the minimum, maximum and energy of each group of samples.</p>
+  <section aria-label="Interactive example">
+    <div class="figure"><canvas width="1080" height="360" aria-label="PCM waveform from negative to positive peak for each window"></canvas></div>
+    <div class="controls">
+      <label for="amount">Frames per window</label><output id="value" for="amount"></output>
+      <input id="amount" type="range" min="0" max="9" value="3" disabled>
+      <label for="signal">Input</label><select id="signal" disabled><option>Transient</option><option>Low-level noise</option><option>Silence</option><option>Negative impulse</option></select>
+    </div>
+    <dl><div><dt>Windows</dt><dd id="m0">—</dd></div><div><dt>Peak magnitude</dt><dd id="m1">—</dd></div><div><dt>RMS</dt><dd id="m2">—</dd></div></dl>
+  </section>
+  <p role="status" id="status">Loading the Blood WebAssembly module…</p>
+<!-- comparisons -->
+<section class="bench" id="benchmarks" aria-labelledby="bench-heading">
+    <h2 id="bench-heading">Competitor comparison</h2>
+    <p>Median / p95 in microseconds. The lowest median in each row is highlighted.</p>
+    <div class="scroll" role="region" tabindex="0" aria-label="Native results in microseconds">
+      <table><thead><tr><th scope="col">Workload</th><th scope="col">Peakstride</th><th scope="col">NumPy reshape</th><th scope="col">NumPy reduceat</th></tr></thead>
+      <tbody><tr><th scope="row">Mono · 64 frames</th><td class="best">1,715.0 / 2,206.8</td><td>3,532.5 / 4,028.6</td><td>6,704.4 / 9,103.1</td></tr>
+<tr><th scope="row">Mono · 256 frames</th><td class="best">1,661.0 / 2,075.2</td><td>2,307.3 / 2,827.3</td><td>5,794.0 / 8,303.0</td></tr>
+<tr><th scope="row">Stereo · 64 frames</th><td class="best">3,197.8 / 3,729.0</td><td>73,090.0 / 82,466.6</td><td>16,452.5 / 24,074.3</td></tr>
+<tr><th scope="row">Stereo · 256 frames</th><td class="best">3,277.0 / 4,209.2</td><td>70,194.7 / 88,558.4</td><td>16,616.2 / 24,276.8</td></tr>
+</tbody></table>
+    </div>
+    <p>Ten seconds of 48 kHz signed 16-bit PCM, with 64 or 256 frames per window. Both NumPy approaches and Peakstride produce identical minima, maxima, 64-bit energy and counts per channel. Reshape uses windowed reductions and einsum. Reduceat processes each channel separately. Peakstride had the lowest median for these four inputs.</p>
+    <p class="meta">Intel Core i5-13420H · Windows 11 · Python 3.12.15 · numpy 2.5.5. Native calls via Python, 101 samples per method. Includes allocation. The interactive demo above uses WebAssembly.</p>
+    <a href="https://github.com/Bloodstride-Labs/peakstride/tree/main/bench">Method and raw samples ↗</a>
+  </section>
+<!-- /comparisons -->
+
+
+<section class="quick" id="install"><h2>Run locally</h2>
+<p>Clone the repository and serve its bundled WebAssembly module with Python 3. Open localhost on port 8000.</p>
+<pre><code>git clone https://github.com/Bloodstride-Labs/peakstride.git
+cd peakstride
+python -m http.server 8000 --bind 127.0.0.1 --directory web</code></pre>
+<p>From the browser console on this page</p><pre><code>const {createPeakstride} = await import('./peakstride.mjs')
+const lib = await createPeakstride()
+lib.envelope(Int16Array.of(-5,2,3,4,1,-8), 2, 2)</code></pre></section>
+<footer><a href="https://github.com/Bloodstride-Labs/peakstride/discussions">Discussions ↗</a><a href="https://bloodstride-labs.vercel.app/contribute?project=peakstride">Start contributing →</a></footer>
+</main></body></html>
