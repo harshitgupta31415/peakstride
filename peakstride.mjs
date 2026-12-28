@@ -50,6 +50,39 @@ export async function createPeakstride(source = new URL('./peakstride.wasm', imp
       kernel(...args, channels, step, dst, cap) === bins ? cap : -1)
   }
   return {
+
+    silence(channels,step,{threshold=0,minimum=1}={}){
+      if(!Number.isFinite(threshold)||threshold<0||threshold>32768||
+         !Number.isSafeInteger(minimum)||minimum<1)throw RangeError('Invalid silence policy')
+      const reducer=this.stream(channels,step)
+      let position=0,start=null,finished=false
+      function scan(records,eof){
+        const spans=[]
+        function close(){
+          if(start!==null&&position-start>=minimum)spans.push({start,end:position})
+          start=null
+        }
+        for(let i=0;i<records.length;i+=4*channels){
+          const count=Number(records[i+3])
+          let quiet=true
+          for(let j=0;j<channels;j++){
+            const p=i+4*j
+            if(Number(records[p+2])>threshold*threshold*count)quiet=false
+          }
+          if(quiet){if(start===null)start=position}
+          else close()
+          if(!Number.isSafeInteger(position+count))throw RangeError('Frame count overflow')
+          position+=count
+        }
+        if(eof)close()
+        return spans
+      }
+      return {
+        push(chunk){if(finished)throw Error('Detector finished');return scan(reducer.push(chunk),false)},
+        finish(){if(finished)return [];finished=true;return scan(reducer.finish(),true)},
+        reset(){position=0;start=null;finished=false;reducer.reset()}
+      }
+    },
     envelope(pcm, channels, framesPerBin) {
       if (!(pcm instanceof Int16Array)) throw TypeError('Expected Int16Array')
       return process(pcm, channels, framesPerBin, 1, e.ps_envelope)
@@ -125,4 +158,55 @@ export async function viewport(file,{start=0,end,pixels=1024,signal}={}){
   const records=new BigInt64Array(bytes/8)
   for(let i=0;i<records.length;i++)records[i]=view.getBigInt64(i*8,true)
   return {records,frames,channels,level,step:stride,firstFrame:first*stride,endFrame:Math.min(frames,last*stride)}
+}
+
+// Use a strong ETag so a viewport never combines two generations of an index.
+export async function remoteViewport(url,{fetch:request=globalThis.fetch,signal,maxBytes=8388608,...options}={}){
+  const target=new URL(url)
+  if(!['https:','http:'].includes(target.protocol)||target.username||target.password)
+    throw TypeError('Use an HTTP(S) index URL without credentials')
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<24||maxBytes>134217728)throw RangeError('Invalid byte budget')
+  let size,version,remaining=maxBytes
+  async function range(first,end){
+    signal?.throwIfAborted()
+    const length=end-first
+    if(length>remaining)throw RangeError('Viewport exceeds byte budget')
+    const headers={Range:'bytes='+first+'-'+(end-1)}
+    if(version)headers['If-Match']=version
+    const response=await request(target.href,{headers,credentials:'omit',redirect:'error',signal})
+    const tag=response.headers.get('etag'),encoding=response.headers.get('content-encoding')
+    const parts=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range')||'')
+    const declared=response.headers.get('content-length')
+    if(response.status!==206||!response.body||!parts||+parts[1]!==first||+parts[2]!==end-1||
+       +parts[3]<end||+parts[3]>134217728||(size!==undefined&&+parts[3]!==size)||
+       !tag||!/^"[^"]*"$/.test(tag)||(version!==undefined&&version!==tag)||
+       (encoding&&encoding!=='identity')||(declared!==null&&Number(declared)!==length)){
+      await response.body?.cancel()
+      throw Error('Expected an exact identity-encoded range with a stable strong ETag')
+    }
+    version=tag
+    size=+parts[3]
+    remaining-=length
+    const reader=response.body.getReader(),result=new Uint8Array(length)
+    let at=0
+    try{
+      for(;;){
+        signal?.throwIfAborted()
+        const {value,done}=await reader.read()
+        if(done)break
+        if(value.byteLength>length-at)throw Error('Oversized range response')
+        result.set(value,at)
+        at+=value.byteLength
+      }
+      if(at!==length)throw Error('Truncated range response')
+      return result.buffer
+    }catch(error){
+      await reader.cancel().catch(()=>{})
+      throw error
+    }finally{reader.releaseLock()}
+  }
+  const header=await range(0,24)
+  return viewport({size,slice(start,end){
+    return {arrayBuffer:()=>start===0&&end===24?header:range(start,end)}
+  }},{...options,signal})
 }
