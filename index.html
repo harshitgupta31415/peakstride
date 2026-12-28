@@ -31,6 +31,17 @@
     <dl><div><dt>Windows</dt><dd id="m0">—</dd></div><div><dt>Peak magnitude</dt><dd id="m1">—</dd></div><div><dt>RMS</dt><dd id="m2">—</dd></div></dl>
   </section>
   <p role="status" id="status">Loading the Blood WebAssembly module…</p>
+<section class="quick" id="range-reader" aria-labelledby="range-title">
+  <h2 id="range-title">Explore a local waveform</h2>
+  <p>Open a .peaks file created by saveIndex. Only the visible range is read. Files stay on your device.</p>
+  <label>Waveform index <input id="peaks-file" type="file" accept=".peaks"></label>
+  <div class="figure"><canvas id="peaks-view" tabindex="0" width="1080" height="280" aria-label="Waveform. Plus and minus zoom. Arrow keys pan. Home resets."></canvas></div>
+  <div id="peaks-controls"><button type="button" data-view="ArrowLeft">← Earlier</button>
+    <button type="button" data-view="+">Zoom in</button><button type="button" data-view="-">Zoom out</button>
+    <button type="button" data-view="ArrowRight">Later →</button><button type="button" data-view="Home">Reset</button></div>
+  <p role="status" id="peaks-info">Choose a file to begin.</p>
+</section>
+<script type="module" src="./viewport.mjs"></script>
 <!-- comparisons -->
 <section class="bench" id="benchmarks" aria-labelledby="bench-heading">
     <h2 id="bench-heading">Competitor comparison</h2>

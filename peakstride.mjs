@@ -90,3 +90,39 @@ export async function createPeakstride(source = new URL('./peakstride.wasm', imp
     }
   }
 }
+
+// The caller supplies a File or Blob. Only the header and visible bins are read.
+export async function viewport(file,{start=0,end,pixels=1024,signal}={}){
+  if(!file||typeof file.slice!=='function'||!Number.isSafeInteger(file.size)||file.size<24)
+    throw TypeError('Expected a Peakstride index file')
+  async function slice(offset,length){
+    signal?.throwIfAborted()
+    const buf=await file.slice(offset,offset+length).arrayBuffer()
+    signal?.throwIfAborted()
+    if(buf.byteLength!==length)throw RangeError('Truncated waveform index')
+    return new DataView(buf)
+  }
+  const header=await slice(0,24)
+  if(new TextDecoder().decode(new Uint8Array(header.buffer,0,8))!=='PEAKIDX1')throw Error('Invalid waveform header')
+  const [frames,channels,step,levels]=[8,12,16,20].map(i=>header.getUint32(i,true))
+  if(!frames||frames>2147483647||!channels||channels>64||!step||step>2147483647||!levels||levels>32)
+    throw RangeError('Invalid waveform layout')
+  if(end===undefined)end=frames
+  if(![start,end,pixels].every(Number.isSafeInteger)||start<0||end<=start||end>frames||pixels<1||pixels>16384)
+    throw RangeError('Invalid visible range')
+  let offset=24,selected
+  for(let level=0;level<levels;level++){
+    const stride=step*2**level,count=Math.ceil(frames/stride)
+    if((count===1)!==(level===levels-1))throw RangeError('Invalid level count')
+    if(!level||stride*pixels<=end-start)selected={offset,stride,level}
+    offset+=count*channels*32
+  }
+  if(offset!==file.size||offset>134217728)throw RangeError('Invalid index size')
+  const {stride,level}=selected
+  const first=Math.floor(start/stride),last=Math.ceil(end/stride)
+  const bytes=(last-first)*channels*32
+  const view=await slice(selected.offset+first*channels*32,bytes)
+  const records=new BigInt64Array(bytes/8)
+  for(let i=0;i<records.length;i++)records[i]=view.getBigInt64(i*8,true)
+  return {records,frames,channels,level,step:stride,firstFrame:first*stride,endFrame:Math.min(frames,last*stride)}
+}
