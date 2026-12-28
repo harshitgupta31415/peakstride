@@ -54,6 +54,36 @@ export async function createPeakstride(source = new URL('./peakstride.wasm', imp
       if (!(pcm instanceof Int16Array)) throw TypeError('Expected Int16Array')
       return process(pcm, channels, framesPerBin, 1, e.ps_envelope)
     },
+    stream(channels, framesPerBin) {
+      positive(channels)
+      positive(framesPerBin)
+      const width=channels*framesPerBin
+      if(channels>64||width>16777216)throw RangeError('Invalid channel or bin size')
+      let tail=new Int16Array(), closed=false
+      const summarize=pcm=>process(pcm,channels,framesPerBin,1,e.ps_envelope)
+      return {
+        push(chunk){
+          if(closed)throw Error('Stream finished')
+          if(!(chunk instanceof Int16Array)||chunk.length%channels)throw TypeError('Use complete PCM frames')
+          if(chunk.length+tail.length>33554432)throw RangeError('Chunk plus tail exceeds 64 MiB')
+          const buffer=new Int16Array(tail.length+chunk.length)
+          buffer.set(tail)
+          buffer.set(chunk,tail.length)
+          const stop=buffer.length-buffer.length%width
+          const records=summarize(buffer.subarray(0,stop))
+          tail=buffer.slice(stop)
+          return records
+        },
+        finish(){
+          if(closed)return new BigInt64Array()
+          const records=summarize(tail)
+          tail=new Int16Array()
+          closed=true
+          return records
+        },
+        reset(){tail=new Int16Array();closed=false}
+      }
+    },
     reduce(records, channels, factor) {
       if (!(records instanceof BigInt64Array)) throw TypeError('Expected BigInt64Array')
       return process(records, channels, factor, 4, e.ps_reduce)
