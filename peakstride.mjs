@@ -160,8 +160,86 @@ export async function viewport(file,{start=0,end,pixels=1024,signal}={}){
   return {records,frames,channels,level,step:stride,firstFrame:first*stride,endFrame:Math.min(frames,last*stride)}
 }
 
+// Cache only validated response bytes. Callers get independent record arrays.
+const cacheStates = new WeakMap()
+
+export function createViewportCache(maxBytes = 8 * 1024 * 1024) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 134217728)
+    throw new RangeError('Cache size must be 1 to 134217728 bytes')
+  const state = {maxBytes, bytes: 0, blocks: new Set(), epoch: 0}
+  const cache = Object.freeze({
+    get bytes() { return state.bytes },
+    maxBytes,
+    clear() {
+      state.blocks.clear()
+      state.bytes = 0
+      state.epoch++
+    }
+  })
+  cacheStates.set(cache, state)
+  return cache
+}
+
+function discard(state, block) {
+  if (state.blocks.delete(block)) state.bytes -= block.data.byteLength
+}
+
+async function cachedRange(state, url, tag, size, start, end, read, signal) {
+  const hits = []
+  for (const block of state.blocks) {
+    if (block.url !== url) continue
+    if (block.tag !== tag || block.size !== size) {
+      discard(state, block)
+      state.epoch++
+    } else if (block.start < end && start < block.end) {
+      hits.push(block)
+    }
+  }
+  const epoch = state.epoch
+  hits.sort((a, b) => a.start - b.start)
+
+  // Trim a contiguous prefix and suffix. Coalesce interior holes so a pan
+  // still needs at most one data request even with heavily fragmented hits.
+  let first = start, last = end
+  for (const block of hits) {
+    if (block.start > first) break
+    first = Math.max(first, block.end)
+  }
+  for (let i = hits.length - 1; i >= 0; --i) {
+    if (hits[i].end < last) break
+    last = Math.min(last, hits[i].start)
+  }
+  const fresh = first < last ? new Uint8Array(await read(first, last)) : null
+  signal?.throwIfAborted()
+  // A cold read already owns an exact-size buffer. The decoder copies it.
+  const result = hits.length ? new Uint8Array(end - start) : fresh
+  for (const block of hits) {
+    const a = Math.max(block.start, start), b = Math.min(block.end, end)
+    result.set(block.data.subarray(a - block.start, b - block.start), a - start)
+    if (state.blocks.delete(block)) state.blocks.add(block)
+  }
+  if (fresh && hits.length) result.set(fresh, first - start)
+
+  // A concurrent viewport may have cleared the cache or seen a newer file.
+  if (fresh && fresh.byteLength <= state.maxBytes && epoch === state.epoch) {
+    for (const block of state.blocks) {
+      if (block.url !== url) continue
+      if (block.tag !== tag || block.size !== size) return result.buffer
+      if (first <= block.start && block.end <= last) discard(state, block)
+    }
+    // Bound entry metadata as well as the raw byte payload.
+    while (state.bytes + fresh.byteLength > state.maxBytes || state.blocks.size >= 512)
+      discard(state, state.blocks.values().next().value)
+    state.blocks.add({url, tag, size, start:first, end:last, data:fresh})
+    state.bytes += fresh.byteLength
+  }
+  return result.buffer
+}
+
 // Use a strong ETag so a viewport never combines two generations of an index.
-export async function remoteViewport(url,{fetch:request=globalThis.fetch,signal,maxBytes=8388608,...options}={}){
+export async function remoteViewport(url,{fetch:request=globalThis.fetch,signal,maxBytes=8388608,cache,...options}={}){
+  const state=cacheStates.get(cache)
+  if(cache!==undefined&&!state)throw TypeError('Use createViewportCache()')
   const target=new URL(url)
   if(!['https:','http:'].includes(target.protocol)||target.username||target.password)
     throw TypeError('Use an HTTP(S) index URL without credentials')
@@ -206,7 +284,12 @@ export async function remoteViewport(url,{fetch:request=globalThis.fetch,signal,
     }finally{reader.releaseLock()}
   }
   const header=await range(0,24)
+  function bins(start,end){
+    // Preserve the per-view budget even when all bins are already cached.
+    if(end-start>remaining)throw RangeError('Viewport exceeds byte budget')
+    return state ? cachedRange(state,target.href,version,size,start,end,range,signal) : range(start,end)
+  }
   return viewport({size,slice(start,end){
-    return {arrayBuffer:()=>start===0&&end===24?header:range(start,end)}
+    return {arrayBuffer:()=>start===0&&end===24?header:bins(start,end)}
   }},{...options,signal})
 }
